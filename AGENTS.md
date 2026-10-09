@@ -212,7 +212,7 @@ lib/phoenix_kit_billing/
     ├── <entity>.ex / <entity>_form.ex   # Admin LiveViews (list, form, detail)
     ├── *_print.ex                       # Invoice, receipt, credit note, payment confirmation
     ├── project_billing_live.ex          # "Customer billing" project-extension tab
-    └── components/                      # CurrencyDisplay, status badges, settings tabs, subscription helpers
+    └── components/                      # CurrencyDisplay, status badges, settings tabs, subscription helpers, BillingProfileFields (shared billing profile form fields)
 ```
 
 ### Schemas and tables
