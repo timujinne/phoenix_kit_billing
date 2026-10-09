@@ -96,6 +96,12 @@ defmodule PhoenixKitBilling.Test.Router do
       layout: {PhoenixKitBilling.Test.Layouts, :app},
       on_mount: {PhoenixKitBilling.Test.Hooks, :assign_scope} do
       live("/billing-orders", UserOrders, :index, as: :billing_user_orders)
+
+      live("/billing-profiles/new", UserBillingProfileForm, :new, as: :billing_user_profile_new)
+
+      live("/billing-profiles/:id/edit", UserBillingProfileForm, :edit,
+        as: :billing_user_profile_edit
+      )
     end
   end
 
