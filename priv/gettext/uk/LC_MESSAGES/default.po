@@ -3938,11 +3938,6 @@ msgstr "%{date}, %{time}"
 msgid "%{month} %{day}, %{year}"
 msgstr "%{day} %{month} %{year} р."
 
-#: lib/phoenix_kit_billing/web/settings.html.heex:304
-#, elixir-autogen, elixir-format
-msgid "A few lines about the company: what it does, how to reach it, what the prices include. Printed as written."
-msgstr "Кілька рядків про компанію: чим займається, як зв'язатися, що входить у ціни. Друкується як написано."
-
 #: lib/phoenix_kit_billing/web/invoice_print.ex:107
 #, elixir-autogen, elixir-format
 msgid "Account holder:"
@@ -3971,6 +3966,7 @@ msgstr "Реквізити для оплати"
 
 #: lib/phoenix_kit_billing/web/invoice_print.html.heex:433
 #, elixir-autogen, elixir-format
+msgctxt "document party"
 msgid "Bill To"
 msgstr "Платник"
 
@@ -4031,6 +4027,7 @@ msgstr "Текст у підвалі"
 
 #: lib/phoenix_kit_billing/web/invoice_print.html.heex:430
 #, elixir-autogen, elixir-format
+msgctxt "document party"
 msgid "From"
 msgstr "Постачальник"
 
@@ -4557,3 +4554,18 @@ msgstr "Частково сплачено"
 msgctxt "receipt status"
 msgid "Refunded"
 msgstr "Повернено"
+
+#: lib/phoenix_kit_billing/web/settings.html.heex:310
+#, elixir-autogen, elixir-format
+msgid "A few lines about the company: what it does, how to reach it, what the prices include. Printed as written, the same in every language, up to %{max} characters."
+msgstr "Кілька рядків про компанію: чим займається, як зв'язатися, що входить у ціни. Друкується як написано, однаково всіма мовами, не довше за %{max} символів."
+
+#: lib/phoenix_kit_billing/web/settings.ex:306
+#, elixir-autogen, elixir-format
+msgid "Document settings could not be saved"
+msgstr "Не вдалося зберегти налаштування документів"
+
+#: lib/phoenix_kit_billing/web/settings.ex:285
+#, elixir-autogen, elixir-format
+msgid "The footer text is too long: at most %{max} characters."
+msgstr "Текст у підвалі задовгий: не більше %{max} символів."
