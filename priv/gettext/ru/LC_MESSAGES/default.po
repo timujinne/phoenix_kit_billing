@@ -3212,6 +3212,26 @@ msgstr "напр., 3 месяца = интервал «month», количест
 msgid "e.g., Home Address, Work"
 msgstr "напр., Домашний адрес, Работа"
 
+#: lib/phoenix_kit_billing/schemas/billing_profile.ex:254
+#, elixir-autogen, elixir-format
+msgid "is required for companies"
+msgstr "обязательно для компаний"
+
+#: lib/phoenix_kit_billing/schemas/billing_profile.ex:249
+#, elixir-autogen, elixir-format
+msgid "is required for individuals"
+msgstr "обязательно для физических лиц"
+
+#: lib/phoenix_kit_billing/schemas/billing_profile.ex:277
+#, elixir-autogen, elixir-format
+msgid "must be a valid EU VAT number (e.g., %{example})"
+msgstr "должен быть действительным номером плательщика НДС ЕС (напр., %{example})"
+
+#: lib/phoenix_kit_billing/schemas/billing_profile.ex:206
+#, elixir-autogen, elixir-format
+msgid "must be a valid email address"
+msgstr "должен быть действительным адресом электронной почты"
+
 #: lib/phoenix_kit_billing/web/subscription_type_form.ex:157
 #, elixir-autogen, elixir-format
 msgid "per %{count} days"
