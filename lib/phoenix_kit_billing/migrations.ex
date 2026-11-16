@@ -230,7 +230,8 @@ defmodule PhoenixKitBilling.Migrations do
 
   V7 creates `phoenix_kit_billing_number_sequences` — `(scope, year)` primary
   key, `last_value`, `updated_at` — the counter the numbers now come from
-  (`scope` is `order`, `invoice`, `receipt` or `transaction`). The code takes a
+  (`scope` is `order`, `invoice`, `receipt` or `transaction`, or `invoice:<key>`
+  for an invoice series of the host's, see below). The code takes a
   number with a row-locking `UPDATE` inside the transaction that inserts the
   row using it, so creates queue up, a rolled-back insert gives its number
   back, and deleting a row never frees one. A scope with no row yet for the
@@ -270,6 +271,17 @@ defmodule PhoenixKitBilling.Migrations do
   Unlike every table above, this one is created by this chain, not by core, so
   `down/1` below V7 drops it. A later `up/1` then reseeds from the rows that
   survive, so the numbers of deleted top rows can come back.
+
+  An invoice series (`number_series: [key: "acme", prefix: "AC"]` on
+  `create_invoice_from_order/2` and `create_invoice/3`) is one more scope,
+  `invoice:acme`, with all of the above: a row per (key, year) - not per prefix,
+  so changing a series' prefix carries its sequence on - taken in the insert's
+  transaction, a taken number skipped, a supplied `AC-YYYY-NNNN` lifting it. The
+  key (`~r/\\A[a-z0-9][a-z0-9_-]{0,23}\\z/`) keeps the scope within the column's 32
+  characters. A series' first value in a year is seeded from the highest
+  `PREFIX-YYYY-NNNN` of its current prefix and nothing else, never from a count
+  of rows; the default series' seed still reads every invoice of the year, so
+  its first number of a year steps over series numbers made before it.
 
   Locks: see "Lock order" below.
 
@@ -336,7 +348,11 @@ defmodule PhoenixKitBilling.Migrations do
        counter. This is the guard that refuses an order in the trash.
        `restore_invoice/2` applies the same guard (and also refuses a cancelled
        order), but takes the invoice row first, then the order row `FOR KEY SHARE`.
-    4. The invoice counter.
+    4. The invoice counter - the default series', or the one of a series
+       (`number_series:`). A transaction that creates invoices in more than one
+       series (or in a series and the default one) holds each counter until it
+       ends, so every such transaction must take them in the same order, say by
+       key, or two of them can wait on each other.
     5. The invoice row. (An `update_invoice` that changes a number locks the
        invoice row first, then lifts the counters - no other path waits on that
        row while holding a counter it needs.)

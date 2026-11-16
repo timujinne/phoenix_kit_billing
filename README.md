@@ -78,6 +78,25 @@ alias PhoenixKitBilling
 {:ok, invoice} = Billing.mark_invoice_paid(invoice)
 ```
 
+### Invoice number series
+
+An invoice is numbered `<prefix>-<year>-<NNNN>`, from a per-year counter, with the prefix of the `billing_invoice_prefix` setting. A host that issues invoices for several sellers asks for a series of its own - its own counter per year and its own prefix:
+
+```elixir
+{:ok, invoice} =
+  Billing.create_invoice_from_order(order, number_series: [key: "acme", prefix: "AC"])
+
+invoice.invoice_number
+#=> "AC-2026-0001"
+
+# Standalone invoices take the option too.
+{:ok, invoice} = Billing.create_invoice(user, attrs, number_series: [key: "acme", prefix: "AC"])
+```
+
+The key (`~r/\A[a-z0-9][a-z0-9_-]{0,23}\z/`) names the counter, one row of `phoenix_kit_billing_number_sequences` per key and year (scope `"invoice:acme"`); the prefix (1 to 20 characters, no whitespace) only shapes the number, so changing a series' prefix carries its sequence on. The counter behaves like the default one: the number is taken inside the insert's transaction (a rollback gives it back), a taken number is skipped, and an `:invoice_number` you supply wins and, when it has the series' shape, lifts the counter. The first use of a series in a year starts after the highest `<prefix>-<year>-NNNN` already on an invoice, so a host that numbered the series itself carries on from there. A bad key or prefix is `{:error, :invalid_number_series}` and writes nothing. Receipts and the default series are not affected. A transaction of yours that creates invoices in several series holds each counter until it ends, so take them in the same order everywhere.
+
+One thing to know when a host mixes the two: the default series, when it has no counter row yet for a year, starts after the invoices already made that year, whatever their prefix - series ones included. Take the default series' first number of the year before the first series one, or leave the default series alone.
+
 ### Subscriptions
 
 ```elixir

@@ -5249,6 +5249,11 @@ msgstr "Запрос к платёжной системе не выполнен.
 msgid "The requested record was not found."
 msgstr "Запрошенная запись не найдена."
 
+#: lib/phoenix_kit_billing/errors.ex:150
+#, elixir-autogen, elixir-format
+msgid "The invoice number series is invalid. Its key must be 1 to 24 lowercase letters, digits, dashes or underscores, and its prefix 1 to 20 characters without spaces."
+msgstr "Серия номеров счетов недействительна. Её ключ — от 1 до 24 строчных букв, цифр, дефисов или подчёркиваний, а префикс — от 1 до 20 символов без пробелов."
+
 #: lib/phoenix_kit_billing/errors.ex:136
 #, elixir-autogen, elixir-format
 msgid "The response was not valid JSON."

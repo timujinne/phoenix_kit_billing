@@ -47,6 +47,7 @@ defmodule PhoenixKitBilling.Errors do
           | :invalid_amount
           | :invalid_format
           | :invalid_json
+          | :invalid_number_series
           | :invalid_payload
           | :invalid_response
           | :invalid_signature
@@ -146,6 +147,13 @@ defmodule PhoenixKitBilling.Errors do
   def message(:invalid_amount), do: gettext("The amount is invalid.")
   def message(:invalid_format), do: gettext("The format is invalid.")
   def message(:invalid_json), do: gettext("The response was not valid JSON.")
+
+  def message(:invalid_number_series),
+    do:
+      gettext(
+        "The invoice number series is invalid. Its key must be 1 to 24 lowercase letters, digits, dashes or underscores, and its prefix 1 to 20 characters without spaces."
+      )
+
   def message(:invalid_payload), do: gettext("The webhook payload is invalid.")
 
   def message(:invalid_response),

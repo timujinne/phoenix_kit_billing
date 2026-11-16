@@ -235,7 +235,7 @@ lib/phoenix_kit_billing/
 | `PaymentOption` | `phoenix_kit_payment_options` | Checkout options |
 | `Currency` | `phoenix_kit_currencies` | Rates, `is_default`, `rounding_rule`, `rate_updated_at` |
 | `WebhookEvent` | `phoenix_kit_webhook_events` | Provider event log |
-| `NumberSequence` | `phoenix_kit_billing_number_sequences` | Counter behind order, invoice, receipt and transaction numbers, one row per (scope, year); created by V7 |
+| `NumberSequence` | `phoenix_kit_billing_number_sequences` | Counter behind order, invoice, receipt and transaction numbers and the host's invoice series (scope `invoice:<key>`), one row per (scope, year); created by V7 |
 
 Invoice status workflow: `draft → sent → paid`, with `sent → overdue → paid` and
 `→ void` as the exits. An invoice holding money is not voided
@@ -380,7 +380,9 @@ All stored through `PhoenixKit.Settings` under module `"billing"`, prefix
   `billing_invoice_due_days`, `billing_payment_terms`, `billing_snapshot_policy`.
 - Numbering prefixes: `billing_invoice_prefix` (`INV`), `billing_order_prefix`
   (`ORD`), `billing_receipt_prefix` (`RCP`), `billing_credit_note_prefix`,
-  `billing_payment_confirmation_prefix`, `billing_transaction_prefix`.
+  `billing_payment_confirmation_prefix`, `billing_transaction_prefix`. They
+  number the default series only: an invoice series of the host's
+  (`number_series:` below, under V7) carries its own prefix in the call.
 - Company and bank: `billing_company_name`, `billing_company_country`,
   `billing_bank_account_holder` (company and bank details for invoice headers also
   come from core's `PhoenixKitWeb.Live.Settings.Organization`).
@@ -497,7 +499,21 @@ in hosts; the test suite applies it by executing
   using the number (`next_number/2` in `PhoenixKitBilling`); the old
   `count(rows of the year) + 1` handed out a taken number once a row was
   deleted. A generated number that a row already has is skipped (a savepoint,
-  after lifting the counter to the highest number there; up to 20 tries). `down/1` below V7 drops the table. A create holds its counter row
+  after lifting the counter to the highest number there; up to 20 tries). `down/1` below V7 drops the table.
+  **Invoice series**: `create_invoice_from_order/2` and `create_invoice/3` take
+  `number_series: [key: "acme", prefix: "AC"]` and number the invoice
+  `AC-<year>-NNNN` from a counter of its own, scope `"invoice:" <> key` (the key
+  matches `~r/\A[a-z0-9][a-z0-9_-]{0,23}\z/`, so the scope fits `varchar(32)`;
+  the prefix is 1 to 20 characters, no whitespace; anything else is
+  `{:error, :invalid_number_series}`, returned before a transaction opens).
+  Same semantics as the default series - one counter per (key, year), not per
+  prefix; taken in the insert's transaction; a taken number skipped; a supplied
+  number of the series' shape lifts it - with one difference: a year with no row
+  yet is seeded from the highest `<prefix>-<year>-NNNN` of the series' current
+  prefix only (`sequence_seed/3`), never from a count of rows. The default
+  series' own seed (no row yet) still looks at every invoice of the year, so it
+  steps over series numbers made before its first one: a gap, never a duplicate.
+  Receipts always use the receipt counter. A create holds its counter row
   until its transaction ends; the lock order (counters, invoice rows and the order
   rows the trash and the invoice guards take) and the rules for calling a create
   inside your own transaction are in the "Lock order" section of the `Migrations`

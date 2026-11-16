@@ -5093,6 +5093,11 @@ msgstr ""
 msgid "The requested record was not found."
 msgstr ""
 
+#: lib/phoenix_kit_billing/errors.ex:150
+#, elixir-autogen, elixir-format
+msgid "The invoice number series is invalid. Its key must be 1 to 24 lowercase letters, digits, dashes or underscores, and its prefix 1 to 20 characters without spaces."
+msgstr ""
+
 #: lib/phoenix_kit_billing/errors.ex:136
 #, elixir-autogen, elixir-format
 msgid "The response was not valid JSON."

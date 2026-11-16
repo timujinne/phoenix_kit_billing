@@ -71,6 +71,13 @@ defmodule PhoenixKitBilling.ErrorsTest do
     test ":invalid_json",
       do: assert(Errors.message(:invalid_json) == "The response was not valid JSON.")
 
+    test ":invalid_number_series",
+      do:
+        assert(
+          Errors.message(:invalid_number_series) ==
+            "The invoice number series is invalid. Its key must be 1 to 24 lowercase letters, digits, dashes or underscores, and its prefix 1 to 20 characters without spaces."
+        )
+
     test ":invalid_payload",
       do: assert(Errors.message(:invalid_payload) == "The webhook payload is invalid.")
 

@@ -99,6 +99,31 @@ defmodule PhoenixKitBilling do
   `{:error, changeset}` too but aborts your transaction.
   """
 
+  # The `:number_series` option of the invoice creates.
+  @number_series_option """
+    * `:number_series` - `[key: "acme", prefix: "AC"]`: number the invoice
+      `AC-<year>-<NNNN>` from a series of its own instead of the default one, for
+      a host that issues invoices for several sellers. Its counter is one row of
+      `phoenix_kit_billing_number_sequences` per (key, year), scope
+      `"invoice:" <> key`, and works like the default series' one: taken in the
+      insert's transaction, given back by a rollback, a taken number skipped, a
+      number you supply (`:invoice_number`) kept and, when it has the series'
+      shape (`PREFIX-YEAR-NNNN`, zero-padded to at least four digits), the
+      counter lifted to at least its NNNN. The counter belongs to the key, not
+      to the prefix: changing a series' prefix carries its sequence on. In a
+      year with no row yet it starts after the highest `PREFIX-YEAR-NNNN` of the
+      series' current prefix on an invoice - so a host that numbered the series
+      itself carries on - and nothing else is counted. The key matches
+      `~r/\\A[a-z0-9][a-z0-9_-]{0,23}\\z/`, the prefix is 1 to 20 characters
+      without whitespace; anything else (or a missing or extra key) is
+      `{:error, :invalid_number_series}`, returned before anything is written
+      or numbered, so your transaction stays usable. Receipts keep the
+      receipt counter. Without the option the default series numbers the
+      invoice, as before. A transaction of yours that creates invoices in
+      several series takes their counters in turn: keep one order everywhere
+      (see "Lock order" in `PhoenixKitBilling.Migrations`).
+  """
+
   # For the functions that record money.
   @payment_note """
   #{@numbering_note}
@@ -3469,6 +3494,13 @@ defmodule PhoenixKitBilling do
   Returns `{:error, :order_trashed}` for an order in the trash (checked on the
   stored row, and returned as a value: your transaction stays usable).
 
+  ## Options
+
+    * `:invoice_number` - a number of your own, used as it is; a blank one is
+      generated.
+    * `:due_days`, `:bank_details`, `:payment_terms` - default to the billing
+      settings.
+  #{@number_series_option}
   #{@create_note}
   """
   def create_invoice_from_order(order, opts \\ [])
@@ -3477,26 +3509,65 @@ defmodule PhoenixKitBilling do
     do: {:error, :order_trashed}
 
   def create_invoice_from_order(%Order{} = order, opts) do
-    config = get_config()
+    with {:ok, series} <- number_series(opts) do
+      config = get_config()
 
-    opts =
-      opts
-      |> Keyword.put_new(:due_days, config.invoice_due_days)
-      |> Keyword.put_new(:bank_details, get_bank_details())
-      |> Keyword.put_new(:payment_terms, get_payment_terms())
+      opts =
+        opts
+        |> Keyword.put_new(:due_days, config.invoice_due_days)
+        |> Keyword.put_new(:bank_details, get_bank_details())
+        |> Keyword.put_new(:payment_terms, get_payment_terms())
 
-    source =
-      if blank_number?(opts[:invoice_number]),
-        do: :generate,
-        else: {:supplied, opts[:invoice_number]}
+      source =
+        if blank_number?(opts[:invoice_number]),
+          do: :generate,
+          else: {:supplied, opts[:invoice_number]}
 
-    build = fn number ->
-      opts = if source == :generate, do: Keyword.put(opts, :invoice_number, number), else: opts
-      order |> Invoice.from_order(opts) |> Invoice.changeset(%{})
+      build = fn number ->
+        opts = if source == :generate, do: Keyword.put(opts, :invoice_number, number), else: opts
+        order |> Invoice.from_order(opts) |> Invoice.changeset(%{})
+      end
+
+      insert_invoice(build, config, series, source, order.uuid)
     end
-
-    insert_invoice(build, config, source, order.uuid)
   end
+
+  # The `:number_series` option as `{:ok, nil}` (the default series) or
+  # `{:ok, {key, prefix}}`. Checked before a transaction opens or a number is
+  # taken, and returned as a value, so a caller's own transaction carries on.
+  defp number_series(opts) do
+    case Keyword.get(opts, :number_series) do
+      nil -> {:ok, nil}
+      series -> validate_number_series(series)
+    end
+  end
+
+  defp validate_number_series(series) when is_list(series) do
+    with true <- Keyword.keyword?(series),
+         [:key, :prefix] <- series |> Keyword.keys() |> Enum.sort(),
+         key = Keyword.fetch!(series, :key),
+         prefix = Keyword.fetch!(series, :prefix),
+         true <- series_key?(key) and series_prefix?(prefix) do
+      {:ok, {key, prefix}}
+    else
+      _invalid -> {:error, :invalid_number_series}
+    end
+  end
+
+  defp validate_number_series(_series), do: {:error, :invalid_number_series}
+
+  # `"invoice:" <> key` is the counter's scope, a `varchar(32)`.
+  defp series_key?(key),
+    do: is_binary(key) and Regex.match?(~r/\A[a-z0-9][a-z0-9_-]{0,23}\z/, key)
+
+  defp series_prefix?(prefix),
+    do:
+      is_binary(prefix) and String.valid?(prefix) and
+        Regex.match?(~r/\A[[:graph:]]{1,20}\z/u, prefix)
+
+  # The counter scope and the prefix an invoice is numbered with.
+  defp invoice_scope(nil, config), do: {"invoice", config.invoice_prefix}
+  defp invoice_scope({key, prefix}, _config), do: {"invoice:" <> key, prefix}
 
   # The PubSub event goes out after the transaction that inserts the invoice
   # has ended - the commit, unless the caller's own transaction encloses this
@@ -3504,10 +3575,11 @@ defmodule PhoenixKitBilling do
   #
   # An invoice of an order that is in the trash is refused (`:order_trashed`),
   # checked in the insert's transaction with the order row locked (see `ensure_order_takes_invoice/1`).
-  defp insert_invoice(build, config, source, order_uuid) do
+  defp insert_invoice(build, config, series, source, order_uuid) do
     guard = fn -> ensure_order_takes_invoice(order_uuid) end
+    {scope, prefix} = invoice_scope(series, config)
 
-    case insert_numbered(build, "invoice", config.invoice_prefix, :invoice_number, source,
+    case insert_numbered(build, scope, prefix, :invoice_number, source,
            other_numbers: [receipt_number: "receipt"],
            guard: guard
          ) do
@@ -3526,26 +3598,32 @@ defmodule PhoenixKitBilling do
   With an `order_uuid` it is held to the same rule as `create_invoice_from_order/2`:
   `{:error, :order_trashed}` when the order is in the trash.
 
+  ## Options
+
+  The number is `attrs`' `invoice_number`, when it has one, or generated.
+  #{@number_series_option}
   #{@create_note}
   """
-  def create_invoice(user_or_uuid, attrs) do
-    user_uuid = extract_user_uuid(user_or_uuid)
-    config = get_config()
+  def create_invoice(user_or_uuid, attrs, opts \\ []) do
+    with {:ok, series} <- number_series(opts) do
+      user_uuid = extract_user_uuid(user_or_uuid)
+      config = get_config()
 
-    # Keys of the style the caller used (a changeset refuses a map with both).
-    string_keyed? = string_keyed?(attrs)
-    key = fn name -> if string_keyed?, do: Atom.to_string(name), else: name end
-    attrs = Map.put(attrs, key.(:user_uuid), user_uuid)
+      # Keys of the style the caller used (a changeset refuses a map with both).
+      string_keyed? = string_keyed?(attrs)
+      key = fn name -> if string_keyed?, do: Atom.to_string(name), else: name end
+      attrs = Map.put(attrs, key.(:user_uuid), user_uuid)
 
-    {source, attrs} = number_source(attrs, :invoice_number, key.(:invoice_number))
+      {source, attrs} = number_source(attrs, :invoice_number, key.(:invoice_number))
 
-    build = fn number ->
-      attrs = if number, do: Map.put(attrs, key.(:invoice_number), number), else: attrs
-      Invoice.changeset(%Invoice{}, attrs)
+      build = fn number ->
+        attrs = if number, do: Map.put(attrs, key.(:invoice_number), number), else: attrs
+        Invoice.changeset(%Invoice{}, attrs)
+      end
+
+      order_uuid = Map.get(attrs, :order_uuid) || Map.get(attrs, "order_uuid")
+      insert_invoice(build, config, series, source, order_uuid)
     end
-
-    order_uuid = Map.get(attrs, :order_uuid) || Map.get(attrs, "order_uuid")
-    insert_invoice(build, config, source, order_uuid)
   end
 
   # The order an invoice is created for, moved onto or restored onto must not be
@@ -5199,16 +5277,20 @@ defmodule PhoenixKitBilling do
 
   # Numbers come from `phoenix_kit_billing_number_sequences`: one counter per
   # (scope, year), not per prefix, so changing a prefix mid-year carries the
-  # sequence on. They used to be `count(rows of the year) + 1`, which hands out
-  # a taken number once any row but the last is deleted - and again and again,
-  # as the count no longer grows - and the same number to two concurrent calls.
+  # sequence on. A scope is a kind of document (`"order"`, `"invoice"`,
+  # `"receipt"`, `"transaction"`) or an invoice series of the host's
+  # (`"invoice:" <> key`, see `number_series/1`).
+  #
+  # They used to be `count(rows of the year) + 1`, which hands out a taken
+  # number once any row but the last is deleted - and again and again, as the
+  # count no longer grows - and the same number to two concurrent calls.
   #
   # MUST run inside the transaction that inserts the row using the number. The
   # counter row stays locked until that transaction ends, so concurrent creates
   # queue up, a rolled-back insert gives its number back (no gap), and a
   # deleted row never frees one. A caller that supplied a number takes none.
   defp next_number(scope, prefix, year) do
-    sequence = next_sequence(scope, year)
+    sequence = next_sequence(scope, prefix, year)
     "#{prefix}-#{year}-#{String.pad_leading(to_string(sequence), 4, "0")}"
   end
 
@@ -5332,7 +5414,7 @@ defmodule PhoenixKitBilling do
 
   defp lift_to_highest_number(scope, prefix, year) do
     highest = highest_number_of_year(scope, year, configured_number_pattern(prefix, year))
-    if highest > 0, do: lift_sequence(scope, year, highest)
+    if highest > 0, do: lift_sequence(scope, prefix, year, highest)
   end
 
   # What the changeset says when every number tried was taken, in place of the
@@ -5403,7 +5485,7 @@ defmodule PhoenixKitBilling do
   defp number_prefix("invoice"), do: Settings.get_setting_cached("billing_invoice_prefix", "INV")
   defp number_prefix("receipt"), do: Settings.get_setting_cached("billing_receipt_prefix", "RCP")
 
-  defp next_sequence(scope, year) do
+  defp next_sequence(scope, prefix, year) do
     bump =
       from(s in NumberSequence,
         where: s.scope == ^scope and s.year == ^year,
@@ -5427,7 +5509,7 @@ defmodule PhoenixKitBilling do
             ]
           )
 
-        insert_sequence(scope, year, sequence_seed(scope, year) + 1, conflict)
+        insert_sequence(scope, year, sequence_seed(scope, prefix, year) + 1, conflict)
     end
   end
 
@@ -5440,7 +5522,7 @@ defmodule PhoenixKitBilling do
     pattern = Regex.compile!(configured_number_pattern(prefix, year))
 
     case Regex.run(pattern, number) do
-      [_, digits] -> lift_sequence(scope, year, String.to_integer(digits))
+      [_, digits] -> lift_sequence(scope, prefix, year, String.to_integer(digits))
       nil -> :ok
     end
   end
@@ -5452,7 +5534,7 @@ defmodule PhoenixKitBilling do
   defp configured_number_pattern(prefix, year),
     do: "^#{Regex.escape(prefix)}-#{year}-([0-9]{4,15})$"
 
-  defp lift_sequence(scope, year, floor) do
+  defp lift_sequence(scope, prefix, year, floor) do
     lift = fn value ->
       from(s in NumberSequence,
         update: [
@@ -5473,7 +5555,7 @@ defmodule PhoenixKitBilling do
 
       {0, _} ->
         # No row yet: it starts at the rows already numbered, or the floor.
-        value = max(sequence_seed(scope, year), floor)
+        value = max(sequence_seed(scope, prefix, year), floor)
         insert_sequence(scope, year, value, lift.(value))
         :ok
     end
@@ -5498,7 +5580,16 @@ defmodule PhoenixKitBilling do
 
   # What is already numbered, so an install that predates the counter carries
   # on from where it was.
-  defp sequence_seed(scope, year),
+  #
+  # An invoice series has no rows of its own to count - an invoice is in it only
+  # by the shape of its number - so it carries on from the highest
+  # `PREFIX-YEAR-NNNN` of its current prefix, which is what a host that numbered
+  # the series itself holds. Nothing else is counted: not the other prefixes, not
+  # the number of rows.
+  defp sequence_seed("invoice:" <> _key = scope, prefix, year),
+    do: highest_number_of_year(scope, year, configured_number_pattern(prefix, year))
+
+  defp sequence_seed(scope, _prefix, year),
     do: max(rows_of_year(scope, year), highest_number_of_year(scope, year))
 
   # Counted on the raw column with a half-open range of UTC instants - the year
@@ -5546,22 +5637,23 @@ defmodule PhoenixKitBilling do
   end
 
   # The highest NNNN among numbers shaped `PREFIX-YEAR-NNNN`, whatever the
-  # prefix. The digits are capped so a freak number cannot overflow bigint.
+  # prefix unless `pattern` names one. The digits are capped so a freak number
+  # cannot overflow bigint.
   #
   # Orders, invoices and transactions only read rows from the last day of the
   # previous year on - a number of this year sits on a row made this year, give
   # or take a day for the clock - and a number a window misses is skipped on its
   # unique index. Receipts have no unique index, so nothing would catch a number
   # issued twice: their scan has no window and sees a number written long
-  # before. It runs from `sequence_seed/2` - the first value of a scope-year, and
-  # the no-row path of `lift_sequence/3` - never from the taken-number
+  # before. It runs from `sequence_seed/3` - the first value of a scope-year, and
+  # the no-row path of `lift_sequence/4` - never from the taken-number
   # look-ahead, which receipts do not go through.
   defp highest_number_of_year(scope, year, pattern \\ nil) do
     pattern = pattern || "-#{year}-([0-9]{1,15})$"
     since = DateTime.new!(Date.add(Date.new!(year, 1, 1), -1), ~T[00:00:00])
 
     highest =
-      case scope do
+      case table_scope(scope) do
         "order" ->
           repo().one(
             from(o in Order,
@@ -5597,6 +5689,10 @@ defmodule PhoenixKitBilling do
 
     highest || 0
   end
+
+  # The kind of document a scope numbers: a series of invoices is invoices.
+  defp table_scope("invoice:" <> _key), do: "invoice"
+  defp table_scope(scope), do: scope
 
   # ============================================
   # TRANSACTIONS

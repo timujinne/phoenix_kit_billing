@@ -5235,6 +5235,11 @@ msgstr "Päring maksevahendajale ebaõnnestus."
 msgid "The requested record was not found."
 msgstr "Soovitud kirjet ei leitud."
 
+#: lib/phoenix_kit_billing/errors.ex:150
+#, elixir-autogen, elixir-format
+msgid "The invoice number series is invalid. Its key must be 1 to 24 lowercase letters, digits, dashes or underscores, and its prefix 1 to 20 characters without spaces."
+msgstr "Arvenumbrite seeria on kehtetu. Selle võti peab olema 1 kuni 24 väiketähte, numbrit, sidekriipsu või allkriipsu ning eesliide 1 kuni 20 märki ilma tühikuteta."
+
 #: lib/phoenix_kit_billing/errors.ex:136
 #, elixir-autogen, elixir-format
 msgid "The response was not valid JSON."
